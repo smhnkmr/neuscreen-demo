@@ -220,6 +220,17 @@ recordingsRouter.delete("/:slug", requireAuth, async (req, res) => {
       console.warn("R2 delete failed (orphaned file):", recording.storageKey, r2Err);
     }
 
+    // Delete thumbnail if exists. Like the context JSON below, the key is
+    // derived from the slug rather than read from the row.
+    if (recording.thumbnailKey) {
+      const thumbnailKey = keys.thumbnailKey(recording.slug);
+      try {
+        await deleteObject(thumbnailKey);
+      } catch (thumbErr) {
+        console.warn("R2 thumbnail delete failed (orphaned file):", thumbnailKey, thumbErr);
+      }
+    }
+
     // Delete context JSON if exists. The key is derived from the slug, not read
     // from the row: rows completed before keys were derived server-side may
     // hold a client-chosen value.
