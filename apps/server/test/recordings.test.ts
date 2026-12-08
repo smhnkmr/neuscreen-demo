@@ -130,6 +130,17 @@ describe("DELETE /api/recordings/:slug", () => {
     );
   });
 
+  it("deletes the recording's stored thumbnail", async () => {
+    const owner = await createUser();
+    const slug = newSlug();
+    const rec = await seedRecording(owner.id, { slug, thumbnailKey: `${slug}-thumb.jpg` });
+
+    const res = await client(owner.token).delete(`/api/recordings/${rec.slug}`);
+
+    expect(res.status).toBe(200);
+    expect(r2.deleted).toEqual(expect.arrayContaining([`${rec.slug}.webm`, `${rec.slug}-thumb.jpg`]));
+  });
+
   it("returns 404 for someone else's recording and leaves it in place", async () => {
     const owner = await createUser();
     const other = await createUser();
