@@ -66,6 +66,8 @@ app.use(
 app.use(cookieParser());
 
 // CORS — restrict to known origins
+class CorsOriginError extends Error {}
+
 const allowedOrigins: string[] = [env.appUrl];
 if (env.allowedOrigins) {
   allowedOrigins.push(...env.allowedOrigins.split(",").map((o) => o.trim()));
@@ -83,12 +85,22 @@ app.use(
       ) {
         callback(null, true);
       } else {
-        callback(new Error("Not allowed by CORS"));
+        callback(new CorsOriginError("Not allowed by CORS"));
       }
     },
     credentials: true,
   })
 );
+
+// A disallowed origin is a client refusal, not a server error: answer it here
+// so it never reaches Sentry or the global 500 handler.
+app.use((err: Error, _req: Request, res: Response, next: NextFunction) => {
+  if (err instanceof CorsOriginError) {
+    res.status(403).json({ error: "Origin not allowed" });
+    return;
+  }
+  next(err);
+});
 
 // Body parser with size cap
 app.use(express.json({ limit: "16kb" }));
