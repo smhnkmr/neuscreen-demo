@@ -30,7 +30,9 @@ See the [README](README.md). Each app under `apps/` installs independently — t
 
 ## Testing
 
-There's no test suite yet. Until there is, please describe in your PR how you verified the change: what you ran, what you clicked, what you expected. CI runs typecheck and lint only, so it will not catch a behavioural regression for you.
+`apps/server` and `apps/mcp` have Vitest suites under `test/` — run `npm test` in either directory. The server tests drive the Express app through supertest against an in-process Postgres (PGlite, built from the migrations in `apps/server/drizzle/`), with R2, Deepgram, Anthropic and Resend replaced by in-memory fakes, so they need no credentials or network.
+
+The extension and web app have no automated tests, so please still describe in your PR how you verified the change: what you ran, what you clicked, what you expected.
 
 ## Commit messages
 

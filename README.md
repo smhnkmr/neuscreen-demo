@@ -139,7 +139,7 @@ Every app ships a `.env.example` documenting its variables. `apps/server/.env.ex
 
 ## Contributing
 
-Issues and pull requests are welcome. There is currently no test suite — CI runs typecheck and lint only, so please verify changes manually and describe how you tested them.
+Issues and pull requests are welcome. `apps/server` and `apps/mcp` have Vitest suites (`npm test` in each; no external services or database needed), and CI runs them alongside typecheck and lint. Coverage is still thin — the extension and web app have no automated tests — so please also describe how you verified your change.
 
 Commits must be signed off with `-s` (DCO). See [CONTRIBUTING.md](CONTRIBUTING.md) for the details.
 
