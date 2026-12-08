@@ -143,6 +143,28 @@ describe("DELETE /api/recordings/:slug", () => {
     expect(r2.objects.has(`${slug}-thumb.jpg`)).toBe(false);
   });
 
+  it("still deletes the recording and returns 200 when the thumbnail delete fails in storage", async () => {
+    const owner = await createUser();
+    const slug = newSlug();
+    await seedRecording(owner.id, { slug, thumbnailKey: `${slug}-thumb.jpg` });
+    r2.objects.set(`${slug}-thumb.jpg`, { body: "jpeg", size: 4, contentType: "image/jpeg" });
+    r2.failDeletes.add(`${slug}-thumb.jpg`);
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const res = await client(owner.token).delete(`/api/recordings/${slug}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ message: "Recording deleted" });
+    expect(await findRecording(slug)).toBeUndefined();
+    expect(r2.deleted).toEqual(expect.arrayContaining([`${slug}.webm`, `${slug}-thumb.jpg`]));
+    expect(consoleWarn).toHaveBeenCalledWith(
+      "R2 thumbnail delete failed (orphaned file):",
+      `${slug}-thumb.jpg`,
+      expect.any(Error)
+    );
+    consoleWarn.mockRestore();
+  });
+
   it("returns 404 for someone else's recording and leaves it in place", async () => {
     const owner = await createUser();
     const other = await createUser();

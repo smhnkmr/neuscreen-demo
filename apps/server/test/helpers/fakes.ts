@@ -18,6 +18,8 @@ export const r2 = {
   objects: new Map<string, StoredObject>(),
   presigned: [] as { key: string; contentType: string; maxSize?: number }[],
   deleted: [] as string[],
+  /** Keys whose deleteObject call should throw, as a storage outage would. */
+  failDeletes: new Set<string>(),
 
   /** Does what a browser does with a presigned URL: PUT bytes to its key. */
   putViaPresignedUrl(presignedUrl: string, size: number, body = ""): string {
@@ -45,6 +47,7 @@ export const fakeR2 = {
   },
   async deleteObject(key: string): Promise<void> {
     r2.deleted.push(key);
+    if (r2.failDeletes.has(key)) throw new Error(`Fake R2 delete failure: ${key}`);
     r2.objects.delete(key);
   },
   async putObject(key: string, body: string, contentType: string): Promise<void> {
@@ -97,6 +100,7 @@ export function resetFakes(): void {
   r2.objects.clear();
   r2.presigned.length = 0;
   r2.deleted.length = 0;
+  r2.failDeletes.clear();
   email.outbox.length = 0;
   deepgram.calls.length = 0;
   deepgram.result = { words: [], text: "" };
