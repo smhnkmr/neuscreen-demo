@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
 import { recordingViews } from "../src/db/schema.js";
 import { wordsToVtt } from "../src/services/vtt.js";
 import { deepgram, r2, summarizer } from "./helpers/fakes.js";
@@ -47,6 +48,60 @@ describe("GET /api/recordings/r/:slug (public viewer)", () => {
   it("returns 400 for a malformed slug and 404 for an unknown one", async () => {
     expect((await client().get("/api/recordings/r/abc")).status).toBe(400);
     expect((await client().get("/api/recordings/r/Unknown1")).status).toBe(404);
+  });
+});
+
+describe("GET /api/recordings/r/:slug view counting", () => {
+  // View inserts are fire-and-forget. Open the recording from one more,
+  // anonymous client and wait for that row: the earlier requests' inserts were
+  // issued before it, so they have landed by then too.
+  async function viewCountAfterSentinel(recordingId: string, slug: string): Promise<number> {
+    const sentinel = client();
+    expect((await sentinel.get(`/api/recordings/r/${slug}`)).status).toBe(200);
+    await vi.waitFor(async () => {
+      const rows = await db.select().from(recordingViews).where(eq(recordingViews.viewerIp, sentinel.ip));
+      expect(rows).toHaveLength(1);
+    });
+    const rows = await db.select().from(recordingViews).where(eq(recordingViews.recordingId, recordingId));
+    return rows.length - 1;
+  }
+
+  it("counts another person opening the recording, signed in or not", async () => {
+    const owner = await createUser();
+    const teammate = await createUser();
+    const rec = await seedRecording(owner.id);
+
+    expect((await client().get(`/api/recordings/r/${rec.slug}`)).status).toBe(200);
+    expect((await client(teammate.token).get(`/api/recordings/r/${rec.slug}`)).status).toBe(200);
+
+    expect(await viewCountAfterSentinel(rec.id, rec.slug)).toBe(2);
+  });
+
+  it("does not count the owner opening their own recording", async () => {
+    const owner = await createUser();
+    const rec = await seedRecording(owner.id);
+    const ownerClient = client(owner.token);
+
+    for (let i = 0; i < 3; i++) {
+      expect((await ownerClient.get(`/api/recordings/r/${rec.slug}`)).status).toBe(200);
+    }
+
+    expect(await viewCountAfterSentinel(rec.id, rec.slug)).toBe(0);
+  });
+
+  it("does not count the viewer's status polls while the transcript is being generated", async () => {
+    const owner = await createUser();
+    const rec = await seedRecording(owner.id, { transcriptionStatus: "processing" });
+    const viewer = client();
+
+    expect((await viewer.get(`/api/recordings/r/${rec.slug}`)).status).toBe(200);
+    for (let i = 0; i < 5; i++) {
+      const poll = await viewer.get(`/api/recordings/r/${rec.slug}?poll=1`);
+      expect(poll.status).toBe(200);
+      expect(poll.body.transcriptionStatus).toBe("processing");
+    }
+
+    expect(await viewCountAfterSentinel(rec.id, rec.slug)).toBe(1);
   });
 });
 

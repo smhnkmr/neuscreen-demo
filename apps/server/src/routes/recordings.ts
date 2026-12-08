@@ -1,11 +1,12 @@
 import * as Sentry from "@sentry/node";
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { eq, ne, desc, and, sql, count } from "drizzle-orm";
 import { recordings, recordingViews } from "../db/schema.js";
 import { db } from "../config/db.js";
 import { deleteObject, getObject, getPublicUrl, putObject } from "../services/r2.js";
 import { validateBody } from "../middleware/validate.js";
 import { requireAuth } from "../middleware/requireAuth.js";
+import { verifySession, SESSION_COOKIE_NAME } from "../services/auth.js";
 import { updateTitleSchema, SLUG_RE } from "../schemas/upload.js";
 import { env } from "../config/env.js";
 import { transcribeUrl } from "../services/deepgram.js";
@@ -22,6 +23,17 @@ const notPendingUpload = ne(recordings.status, "uploading");
 
 function isValidSlug(slug: string): boolean {
   return SLUG_RE.test(slug);
+}
+
+// The signed-in caller's user id on a public route, or null when anonymous.
+function optionalUserId(req: Request): string | null {
+  const token = req.cookies?.[SESSION_COOKIE_NAME] || req.headers.authorization?.replace("Bearer ", "");
+  if (!token) return null;
+  try {
+    return verifySession(token).sub;
+  } catch {
+    return null;
+  }
 }
 
 // Get recording metadata (public — for viewer)
@@ -46,15 +58,19 @@ recordingsRouter.get("/r/:slug", async (req, res) => {
 
     const recording = results[0];
 
-    // Fire-and-forget view tracking
-    db.insert(recordingViews)
-      .values({
-        recordingId: recording.id,
-        viewerIp: req.ip || null,
-        userAgent: req.headers["user-agent"] || null,
-        referrer: req.headers["referer"] || null,
-      })
-      .catch((err) => console.warn("View insert failed:", err));
+    // Fire-and-forget view tracking. Status polls from an open page (?poll=1)
+    // and the owner opening their own recording are not views.
+    const isStatusPoll = req.query.poll === "1";
+    if (!isStatusPoll && optionalUserId(req) !== recording.userId) {
+      db.insert(recordingViews)
+        .values({
+          recordingId: recording.id,
+          viewerIp: req.ip || null,
+          userAgent: req.headers["user-agent"] || null,
+          referrer: req.headers["referer"] || null,
+        })
+        .catch((err) => console.warn("View insert failed:", err));
+    }
 
     res.json({
       slug: recording.slug,

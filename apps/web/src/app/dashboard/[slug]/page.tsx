@@ -107,7 +107,7 @@ function DetailContent({ user, logout }: { user: { id: string; email: string }; 
     if (!needsPolling || !slug) return;
     const interval = setInterval(async () => {
       try {
-        const res = await fetch(`${API_URL}/api/recordings/r/${slug}`, { headers: authHeaders() });
+        const res = await fetch(`${API_URL}/api/recordings/r/${slug}?poll=1`, { headers: authHeaders() });
         if (res.ok) {
           const data = await res.json();
           setRecording(data);
