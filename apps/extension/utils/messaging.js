@@ -1,0 +1,5 @@
+export const MessageTypes = {
+  SCREENREC_COMMAND: 'SCREENREC_COMMAND',
+  RECORDING_STATE: 'RECORDING_STATE',
+  PING: 'PING',
+};

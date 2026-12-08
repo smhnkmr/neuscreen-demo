@@ -1,0 +1,25 @@
+# Normalize all text files to LF in the repository.
+# Git converts to the platform's native endings on checkout where relevant.
+* text=auto eol=lf
+
+# Windows-only scripts must keep CRLF to run correctly.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary files — never touch these.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.svg text
+*.woff binary
+*.woff2 binary
+*.zip binary
+*.pdf binary
+*.mp4 binary
+*.webm binary
+
+# Keep diffs readable — lockfiles are generated, collapse them in reviews.
+package-lock.json linguist-generated=true -diff

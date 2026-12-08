@@ -1,0 +1,48 @@
+# dependencies
+node_modules/
+
+# next.js
+.next/
+out/
+
+# production
+build/
+dist/
+
+# env files
+.env*
+!.env.example
+
+# misc
+.DS_Store
+*.pem
+.vercel
+
+# local dev / agent config — never commit
+.mcp.json
+.claude/
+CLAUDE.md
+
+# internal planning docs — not for the public repo
+stripe-integration-plan.md
+
+# windows / git-bash junk
+*.stackdump
+Thumbs.db
+
+# packaged extension build artifacts
+*.zip
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# testing
+coverage/
+
+.playwright-mcp/

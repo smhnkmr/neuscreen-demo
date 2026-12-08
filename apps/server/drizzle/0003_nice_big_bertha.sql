@@ -1,0 +1,1 @@
+ALTER TABLE "recordings" ADD COLUMN "context_key" text;
