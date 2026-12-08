@@ -1,8 +1,17 @@
 const MAX_OUTPUT_CHARS = 12000;
 
+interface NetworkCall {
+  url?: string;
+  method?: string;
+  status?: number;
+}
+
+// Shape written by apps/extension: `t` is milliseconds since capture start;
+// console errors and network calls are attached under `response`, either on
+// the user action they followed or on a standalone "console"/"network" event.
 interface ContextEvent {
   type: string;
-  ts?: number;
+  t?: number;
   url?: string;
   tag?: string;
   text?: string;
@@ -10,22 +19,38 @@ interface ContextEvent {
   selector?: string;
   label?: string;
   value?: string;
-  level?: string;
-  message?: string;
-  method?: string;
-  status?: number;
-  statusText?: string;
+  response?: { consoleErrors?: unknown; networkCalls?: unknown };
   [key: string]: unknown;
 }
 
-function formatTimestamp(ts: number): string {
-  return `[${ts.toFixed(1)}s]`;
+function formatTimestamp(ms: number): string {
+  return `[${(ms / 1000).toFixed(1)}s]`;
 }
 
-function formatEvent(event: ContextEvent): string | null {
-  const ts = event.ts ?? 0;
-  const prefix = formatTimestamp(ts);
+function formatErrors(event: ContextEvent, prefix: string): string[] {
+  const lines: string[] = [];
+  const { consoleErrors, networkCalls } = event.response ?? {};
 
+  if (Array.isArray(consoleErrors)) {
+    for (const message of consoleErrors) {
+      lines.push(`${prefix} Console error: ${String(message)}`);
+    }
+  }
+
+  if (Array.isArray(networkCalls)) {
+    for (const call of networkCalls as NetworkCall[]) {
+      if (!call || typeof call.status !== "number") continue;
+      // status 0 means the request never got a response (network failure)
+      if (call.status !== 0 && call.status < 400) continue;
+      const outcome = call.status === 0 ? "request failed" : String(call.status);
+      lines.push(`${prefix} Network error: ${call.method ?? "GET"} ${call.url ?? ""} → ${outcome}`);
+    }
+  }
+
+  return lines;
+}
+
+function formatAction(event: ContextEvent, prefix: string): string | null {
   switch (event.type) {
     case "page-start":
       return `${prefix} Page loaded: ${event.url ?? "unknown"}`;
@@ -44,18 +69,6 @@ function formatEvent(event: ContextEvent): string | null {
       const val = event.value ? ` = "${event.value}"` : "";
       return `${prefix} Input: "${label}"${val}`;
     }
-
-    case "console":
-      if (event.level === "error") {
-        return `${prefix} Console error: ${event.message ?? ""}`;
-      }
-      return null;
-
-    case "network":
-      if (event.status && event.status >= 400) {
-        return `${prefix} Network error: ${event.method ?? "GET"} ${event.url ?? ""} → ${event.status} ${event.statusText ?? ""}`;
-      }
-      return null;
 
     default:
       return null;
@@ -86,15 +99,18 @@ export function condenseContext(raw: string): string {
   for (const event of events) {
     if (!event || typeof event !== "object" || !event.type) continue;
 
-    // Skip scroll events and screenshot data
-    if (event.type === "scroll" || event.type === "screenshot") continue;
+    // Skip screenshot data; scrolls get no line of their own but may carry errors
+    if (event.type === "screenshot") continue;
 
-    const line = formatEvent(event);
-    if (!line) continue;
+    const prefix = formatTimestamp(event.t ?? 0);
+    const action = event.type === "scroll" ? null : formatAction(event, prefix);
+    const eventLines = [...(action ? [action] : []), ...formatErrors(event, prefix)];
 
-    if (totalChars + line.length > MAX_OUTPUT_CHARS) break;
-    lines.push(line);
-    totalChars += line.length + 1; // +1 for newline
+    for (const line of eventLines) {
+      if (totalChars + line.length > MAX_OUTPUT_CHARS) return lines.join("\n");
+      lines.push(line);
+      totalChars += line.length + 1; // +1 for newline
+    }
   }
 
   return lines.join("\n");
