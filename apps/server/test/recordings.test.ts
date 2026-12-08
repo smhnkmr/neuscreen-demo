@@ -50,6 +50,48 @@ describe("GET /api/recordings/r/:slug (public viewer)", () => {
   });
 });
 
+describe("view counting", () => {
+  // View inserts are fire-and-forget and run in request order, so once the
+  // last request's view is visible, every earlier request's insert has run too.
+  async function expectViewCount(owner: { token: string }, slug: string, expected: number) {
+    await vi.waitFor(async () => {
+      const res = await client(owner.token).get("/api/recordings");
+      const rec = res.body.recordings.find((r: { slug: string }) => r.slug === slug);
+      expect(rec.viewCount).toBe(expected);
+    });
+  }
+
+  it("does not count the owner opening their own recording while signed in", async () => {
+    const owner = await createUser();
+    const teammate = await createUser();
+    const rec = await seedRecording(owner.id);
+
+    const ownerClient = client(owner.token);
+    expect((await ownerClient.get(`/api/recordings/r/${rec.slug}`)).status).toBe(200);
+    expect((await ownerClient.get(`/api/recordings/r/${rec.slug}`)).status).toBe(200);
+    expect((await client(teammate.token).get(`/api/recordings/r/${rec.slug}`)).status).toBe(200);
+    expect((await client().get(`/api/recordings/r/${rec.slug}`)).status).toBe(200);
+
+    await expectViewCount(owner, rec.slug, 2);
+  });
+
+  it("does not add a view for each status poll while the transcript is generated", async () => {
+    const owner = await createUser();
+    const rec = await seedRecording(owner.id, { transcriptionStatus: "processing" });
+
+    const viewer = client();
+    expect((await viewer.get(`/api/recordings/r/${rec.slug}`)).status).toBe(200);
+    for (let i = 0; i < 3; i++) {
+      const poll = await viewer.get(`/api/recordings/r/${rec.slug}?poll=1`);
+      expect(poll.status).toBe(200);
+      expect(poll.body.transcriptionStatus).toBe("processing");
+    }
+    expect((await client().get(`/api/recordings/r/${rec.slug}`)).status).toBe(200);
+
+    await expectViewCount(owner, rec.slug, 2);
+  });
+});
+
 describe("GET /api/recordings (owner's list)", () => {
   it("lists only the caller's recordings, newest first, with view counts", async () => {
     const alice = await createUser();

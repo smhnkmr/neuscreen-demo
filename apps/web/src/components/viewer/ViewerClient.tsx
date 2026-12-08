@@ -150,7 +150,7 @@ export function ViewerClient({ recording: initialRecording }: ViewerClientProps)
 
     const interval = setInterval(async () => {
       try {
-        const res = await fetch(`${API_URL}/api/recordings/r/${recording.slug}`);
+        const res = await fetch(`${API_URL}/api/recordings/r/${recording.slug}?poll=1`);
         if (res.ok) {
           const data = await res.json();
           setRecording(data);
