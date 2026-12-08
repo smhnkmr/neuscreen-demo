@@ -130,6 +130,19 @@ describe("DELETE /api/recordings/:slug", () => {
     );
   });
 
+  it("deletes the recording's stored thumbnail", async () => {
+    const owner = await createUser();
+    const slug = newSlug();
+    await seedRecording(owner.id, { slug, thumbnailKey: `${slug}-thumb.jpg` });
+    r2.objects.set(`${slug}-thumb.jpg`, { body: "jpeg", size: 4, contentType: "image/jpeg" });
+
+    const res = await client(owner.token).delete(`/api/recordings/${slug}`);
+
+    expect(res.status).toBe(200);
+    expect(r2.deleted).toContain(`${slug}-thumb.jpg`);
+    expect(r2.objects.has(`${slug}-thumb.jpg`)).toBe(false);
+  });
+
   it("returns 404 for someone else's recording and leaves it in place", async () => {
     const owner = await createUser();
     const other = await createUser();
