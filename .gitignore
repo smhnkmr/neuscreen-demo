@@ -20,7 +20,8 @@ dist/
 
 # local dev / agent config — never commit
 .mcp.json
-.claude/
+.claude/*
+!.claude/skills/
 CLAUDE.md
 
 # internal planning docs — not for the public repo
