@@ -71,6 +71,8 @@ if (env.allowedOrigins) {
   allowedOrigins.push(...env.allowedOrigins.split(",").map((o) => o.trim()));
 }
 
+class CorsOriginError extends Error {}
+
 app.use(
   cors({
     origin(origin, callback) {
@@ -83,12 +85,22 @@ app.use(
       ) {
         callback(null, true);
       } else {
-        callback(new Error("Not allowed by CORS"));
+        callback(new CorsOriginError("Not allowed by CORS"));
       }
     },
     credentials: true,
   })
 );
+
+// A disallowed origin is a client error: refuse it here so it never reaches
+// Sentry or the 500 handler below.
+app.use((err: Error, _req: Request, res: Response, next: NextFunction) => {
+  if (err instanceof CorsOriginError) {
+    res.status(403).json({ error: "Origin not allowed" });
+    return;
+  }
+  next(err);
+});
 
 // Body parser with size cap
 app.use(express.json({ limit: "16kb" }));
