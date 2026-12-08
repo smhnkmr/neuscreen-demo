@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/node";
 import { Router } from "express";
-import { eq, desc, and, sql, count } from "drizzle-orm";
+import { eq, ne, desc, and, sql, count } from "drizzle-orm";
 import { recordings, recordingViews } from "../db/schema.js";
 import { db } from "../config/db.js";
 import { deleteObject, getObject, getPublicUrl, putObject } from "../services/r2.js";
@@ -12,8 +12,13 @@ import { transcribeUrl } from "../services/deepgram.js";
 import { wordsToVtt } from "../services/vtt.js";
 import { generateSummaryAndTitle } from "../services/summary.js";
 import { condenseContext } from "../services/contextCondenser.js";
+import * as keys from "../services/storageKeys.js";
 
 export const recordingsRouter = Router();
+
+// "uploading" rows are slugs reserved by /api/upload/presigned whose upload has
+// not been completed. They are not recordings yet, so every route here skips them.
+const notPendingUpload = ne(recordings.status, "uploading");
 
 function isValidSlug(slug: string): boolean {
   return SLUG_RE.test(slug);
@@ -31,7 +36,7 @@ recordingsRouter.get("/r/:slug", async (req, res) => {
     const results = await db
       .select()
       .from(recordings)
-      .where(eq(recordings.slug, slug))
+      .where(and(eq(recordings.slug, slug), notPendingUpload))
       .limit(1);
 
     if (results.length === 0) {
@@ -88,7 +93,7 @@ recordingsRouter.post("/r/:slug/watch", async (req, res) => {
     const results = await db
       .select({ id: recordings.id })
       .from(recordings)
-      .where(eq(recordings.slug, slug))
+      .where(and(eq(recordings.slug, slug), notPendingUpload))
       .limit(1);
 
     if (results.length === 0) {
@@ -156,7 +161,7 @@ recordingsRouter.get("/", requireAuth, async (req, res) => {
       })
       .from(recordings)
       .leftJoin(recordingViews, eq(recordings.id, recordingViews.recordingId))
-      .where(eq(recordings.userId, req.user!.id))
+      .where(and(eq(recordings.userId, req.user!.id), notPendingUpload))
       .groupBy(recordings.id)
       .orderBy(desc(recordings.createdAt))
       .limit(limit)
@@ -196,7 +201,7 @@ recordingsRouter.delete("/:slug", requireAuth, async (req, res) => {
     const results = await db
       .select()
       .from(recordings)
-      .where(and(eq(recordings.slug, slug), eq(recordings.userId, req.user!.id)))
+      .where(and(eq(recordings.slug, slug), eq(recordings.userId, req.user!.id), notPendingUpload))
       .limit(1);
 
     if (results.length === 0) {
@@ -215,12 +220,15 @@ recordingsRouter.delete("/:slug", requireAuth, async (req, res) => {
       console.warn("R2 delete failed (orphaned file):", recording.storageKey, r2Err);
     }
 
-    // Delete context JSON if exists
+    // Delete context JSON if exists. The key is derived from the slug, not read
+    // from the row: rows completed before keys were derived server-side may
+    // hold a client-chosen value.
     if (recording.contextKey) {
+      const contextKey = keys.contextKey(recording.slug);
       try {
-        await deleteObject(recording.contextKey);
+        await deleteObject(contextKey);
       } catch (ctxErr) {
-        console.warn("R2 context delete failed (orphaned file):", recording.contextKey, ctxErr);
+        console.warn("R2 context delete failed (orphaned file):", contextKey, ctxErr);
       }
     }
 
@@ -257,7 +265,7 @@ recordingsRouter.post("/:slug/transcribe", requireAuth, async (req, res) => {
     const results = await db
       .select()
       .from(recordings)
-      .where(and(eq(recordings.slug, slug), eq(recordings.userId, req.user!.id)))
+      .where(and(eq(recordings.slug, slug), eq(recordings.userId, req.user!.id), notPendingUpload))
       .limit(1);
 
     if (results.length === 0) {
@@ -368,7 +376,7 @@ recordingsRouter.post("/:slug/summarize", requireAuth, async (req, res) => {
     const results = await db
       .select()
       .from(recordings)
-      .where(and(eq(recordings.slug, slug), eq(recordings.userId, req.user!.id)))
+      .where(and(eq(recordings.slug, slug), eq(recordings.userId, req.user!.id), notPendingUpload))
       .limit(1);
 
     if (results.length === 0) {
@@ -465,7 +473,7 @@ recordingsRouter.patch("/:slug", requireAuth, validateBody(updateTitleSchema), a
     const results = await db
       .select()
       .from(recordings)
-      .where(and(eq(recordings.slug, slug), eq(recordings.userId, req.user!.id)))
+      .where(and(eq(recordings.slug, slug), eq(recordings.userId, req.user!.id), notPendingUpload))
       .limit(1);
 
     if (results.length === 0) {

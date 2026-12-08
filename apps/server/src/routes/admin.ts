@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { sql, eq, count, desc } from "drizzle-orm";
+import { sql, eq, ne, and, count, desc } from "drizzle-orm";
 import { db } from "../config/db.js";
 import { users, recordings, recordingViews } from "../db/schema.js";
 import { env } from "../config/env.js";
@@ -45,7 +45,8 @@ adminRouter.get("/stats", async (req, res) => {
         totalViews: sql<number>`COALESCE(SUM(view_counts.vc), 0)::int`.as("totalViews"),
       })
       .from(users)
-      .innerJoin(recordings, eq(users.id, recordings.userId))
+      // Skip slugs reserved by /api/upload/presigned that were never completed
+      .innerJoin(recordings, and(eq(users.id, recordings.userId), ne(recordings.status, "uploading")))
       .leftJoin(
         sql`(SELECT recording_id, COUNT(*)::int AS vc FROM recording_views GROUP BY recording_id) AS view_counts`,
         sql`view_counts.recording_id = ${recordings.id}`
