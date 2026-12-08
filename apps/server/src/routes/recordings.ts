@@ -232,6 +232,16 @@ recordingsRouter.delete("/:slug", requireAuth, async (req, res) => {
       }
     }
 
+    // Delete thumbnail if exists, with the key derived from the slug (as above).
+    if (recording.thumbnailKey) {
+      const thumbnailKey = keys.thumbnailKey(recording.slug);
+      try {
+        await deleteObject(thumbnailKey);
+      } catch (thumbErr) {
+        console.warn("R2 thumbnail delete failed (orphaned file):", thumbnailKey, thumbErr);
+      }
+    }
+
     // Also delete VTT file if transcription was completed
     if (recording.transcriptionStatus === "completed") {
       try {
