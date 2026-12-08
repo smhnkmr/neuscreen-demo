@@ -141,6 +141,28 @@ describe("DELETE /api/recordings/:slug", () => {
     expect(r2.deleted).toEqual(expect.arrayContaining([`${rec.slug}.webm`, `${rec.slug}-thumb.jpg`]));
   });
 
+  it("still deletes the recording and returns 200 when the thumbnail delete fails in storage", async () => {
+    const owner = await createUser();
+    const slug = newSlug();
+    const rec = await seedRecording(owner.id, { slug, thumbnailKey: `${slug}-thumb.jpg` });
+    const storageError = new Error("R2 unavailable");
+    r2.deleteErrors.set(`${slug}-thumb.jpg`, storageError);
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const res = await client(owner.token).delete(`/api/recordings/${rec.slug}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ message: "Recording deleted" });
+    expect(await findRecording(rec.slug)).toBeUndefined();
+    expect(r2.deleted).toContain(`${rec.slug}.webm`);
+    expect(consoleWarn).toHaveBeenCalledWith(
+      "R2 thumbnail delete failed (orphaned file):",
+      `${rec.slug}-thumb.jpg`,
+      storageError
+    );
+    consoleWarn.mockRestore();
+  });
+
   it("returns 404 for someone else's recording and leaves it in place", async () => {
     const owner = await createUser();
     const other = await createUser();
