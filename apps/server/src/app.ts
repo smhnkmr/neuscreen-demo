@@ -71,20 +71,30 @@ if (env.allowedOrigins) {
   allowedOrigins.push(...env.allowedOrigins.split(",").map((o) => o.trim()));
 }
 
+// Allow requests with no origin (server-to-server, curl)
+// Allow the specific chrome extension origin (authenticated via Bearer token)
+function isAllowedOrigin(origin: string | undefined): boolean {
+  return (
+    !origin ||
+    allowedOrigins.includes(origin) ||
+    Boolean(env.extensionId && origin === `chrome-extension://${env.extensionId}`)
+  );
+}
+
+// Refuse other origins with a 403 here, so they never reach the error handler
+// (which would answer 500 and report them to Sentry).
+app.use((req, res, next) => {
+  if (!isAllowedOrigin(req.headers.origin)) {
+    res.status(403).json({ error: "Origin not allowed" });
+    return;
+  }
+  next();
+});
+
 app.use(
   cors({
     origin(origin, callback) {
-      // Allow requests with no origin (server-to-server, curl)
-      // Allow the specific chrome extension origin (authenticated via Bearer token)
-      if (
-        !origin ||
-        allowedOrigins.includes(origin) ||
-        (env.extensionId && origin === `chrome-extension://${env.extensionId}`)
-      ) {
-        callback(null, true);
-      } else {
-        callback(new Error("Not allowed by CORS"));
-      }
+      callback(null, isAllowedOrigin(origin));
     },
     credentials: true,
   })
