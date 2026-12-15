@@ -83,7 +83,8 @@ app.use(
       ) {
         callback(null, true);
       } else {
-        callback(new Error("Not allowed by CORS"));
+        // status 403 also tells Sentry's error handler not to report it (it only reports 5xx)
+        callback(Object.assign(new Error("Not allowed by CORS"), { status: 403, corsRejected: true }));
       }
     },
     credentials: true,
@@ -161,6 +162,10 @@ if (env.sentryDsn) {
 
 // Global error handler
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  if ((err as Error & { corsRejected?: boolean }).corsRejected) {
+    res.status(403).json({ error: "Origin not allowed" });
+    return;
+  }
   console.error("Unhandled error:", err);
   res.status(500).json({
     error: env.isProduction ? "Internal server error" : err.message,
